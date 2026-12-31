@@ -7,7 +7,7 @@ const connectDB = require('./config/db');
 dotenv.config();
 
 // Connect to MongoDB
-connectDB();
+connectDB().catch((err) => console.error('Initial DB connection failed:', err.message));
 
 const app = express();
 
@@ -15,6 +15,19 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Ensure DB connection is ready before handling API routes (for serverless cold starts)
+const ensureDB = async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    res.status(500).json({
+      status: 'error',
+      message: 'Database connection failed. Please try again.'
+    });
+  }
+};
 
 // Welcome / Health check route
 app.get('/', (req, res) => {
@@ -32,19 +45,19 @@ app.get('/', (req, res) => {
 });
 
 // API Routes
-app.use('/api/auth', require('./routes/authRoutes'));
-app.use('/api/events', require('./routes/eventRoutes'));
-app.use('/api/registrations', require('./routes/registrationRoutes'));
-app.use('/api/payments', require('./routes/paymentRoutes'));
-app.use('/api/stats', require('./routes/statsRoutes'));
+app.use('/api/auth', ensureDB, require('./routes/authRoutes'));
+app.use('/api/events', ensureDB, require('./routes/eventRoutes'));
+app.use('/api/registrations', ensureDB, require('./routes/registrationRoutes'));
+app.use('/api/payments', ensureDB, require('./routes/paymentRoutes'));
+app.use('/api/stats', ensureDB, require('./routes/statsRoutes'));
 
 // Backward Compatibility Aliases for original PHP endpoints
 const { getEvents } = require('./controllers/eventController');
 const { getStats } = require('./controllers/statsController');
-app.get('/get_events.php', getEvents);
-app.get('/get_event1.php', getEvents);
-app.get('/fetch_events.php', getEvents);
-app.get('/get_stats.php', getStats);
+app.get('/get_events.php', ensureDB, getEvents);
+app.get('/get_event1.php', ensureDB, getEvents);
+app.get('/fetch_events.php', ensureDB, getEvents);
+app.get('/get_stats.php', ensureDB, getStats);
 
 // 404 Route Handler
 app.use((req, res) => {
@@ -64,7 +77,11 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`🚀 EventEase Server running on port ${PORT}`);
-  console.log(`🌐 Base URL: http://localhost:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`🚀 EventEase Server running on port ${PORT}`);
+    console.log(`🌐 Base URL: http://localhost:${PORT}`);
+  });
+}
+
+module.exports = app;
